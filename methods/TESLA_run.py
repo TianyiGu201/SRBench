@@ -39,6 +39,23 @@ def load_genes_by_name(compressed_dir, gene_name):
     
         return gene_data
 
+def read_positions(path):
+    import pandas as pd
+    table = pd.read_csv(path, dtype={0: str}, na_filter=False)
+    return table.set_index(table.columns[0], verify_integrity=True)
+
+
+def gene_index(names):
+    """TESLA uses uppercase keys. Never merge distinct genes during export."""
+    lookup = {}
+    for index, name in enumerate(names):
+        key = str(name).upper()
+        if not key.strip() or key.strip() != key or key in lookup:
+            raise ValueError(f"Empty or ambiguous TESLA gene identifier: {name!r}")
+        lookup[key] = index
+    return lookup
+
+
 def h5ad2pkl(enhanced_res, data_dir, patch_size, gene_use_raw, n_jobs=8, compresslevel = 9):
     import numpy as np
     from scipy import sparse
@@ -52,7 +69,8 @@ def h5ad2pkl(enhanced_res, data_dir, patch_size, gene_use_raw, n_jobs=8, compres
     # img size
     height = int(i_coords.max()) + 1
     width  = int(j_coords.max()) + 1
-    var_index_upper = {str(g).upper(): i for i, g in enumerate(enhanced_res.var_names)}
+    var_index_upper = gene_index(enhanced_res.var_names)
+    gene_index(gene_use_raw)
     X = enhanced_res.X
     Xcsc = X.tocsc() if sparse.issparse(X) else None
     Xdense = None if sparse.issparse(X) else np.asarray(X)
@@ -74,6 +92,9 @@ def assign_spatial_coordinates(adata, spatial, image_shape):
     """Align the spot table by barcode and supply TESLA's two pixel axes."""
     if not spatial.index.is_unique or not adata.obs_names.is_unique:
         raise ValueError("Spot barcodes must be unique")
+    missing = adata.obs_names.difference(spatial.index)
+    if len(missing):
+        raise ValueError(f"{len(missing)} expression barcodes are absent from the position table")
     positions = spatial.loc[adata.obs_names]
     adata.obs["in_tissue"] = positions["in_tissue"]
     # TESLA indexes the image as img[x, y].
@@ -128,7 +149,10 @@ def main(argv=None):
     else:
       adata = read_10x_h5(f"{data_dir}/filtered_feature_bc_matrix.h5")
 
-    spatial=pd.read_csv(f"{data_dir}/spatial/tissue_positions_list_with_header.csv",sep=",",header=0,na_filter=False,index_col=0)
+    spatial = read_positions(f"{data_dir}/spatial/tissue_positions_list_with_header.csv")
+    gene_use_raw = read_lines(gene_name_path)
+    gene_index(gene_use_raw)
+    gene_index(adata.var_names)
     assign_spatial_coordinates(adata, spatial, img.shape)
     # Select captured samples
     adata=adata[adata.obs["in_tissue"]==1]
@@ -140,7 +164,7 @@ def main(argv=None):
     # Read in gene expression and spatial location
     counts=sc.read(f"{work_dir}/tesla_data.h5ad")
     counts.var.index=[i.upper() for i in counts.var.index]
-    counts.var_names_make_unique()
+    gene_index(counts.var_names)
     counts.raw=counts
     sc.pp.log1p(counts) # impute on log scale
     if issparse(counts.X):counts.X=counts.X.toarray()
@@ -155,7 +179,6 @@ def main(argv=None):
         s=1, k=2, num_nbs=10
     )
 
-    gene_use_raw = read_lines(gene_name_path)
     h5ad2pkl(enhanced_exp_adata, work_dir, targetRES, gene_use_raw, n_jobs=8, compresslevel = 6)
 
 if __name__ == '__main__':

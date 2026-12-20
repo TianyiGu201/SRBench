@@ -7,6 +7,21 @@ import matplotlib.pyplot as plt
 from scipy.stats import gaussian_kde, mannwhitneyu
 
 
+def compare_groups(df, metric):
+    """Use the same groups and test for the statistics table and the figure."""
+    def values(label):
+        series = pd.to_numeric(df.loc[df.hvg_status == label, metric], errors='raise').dropna()
+        if not np.isfinite(series).all():
+            raise ValueError(f'Non-finite {metric} values')
+        return series
+
+    a, b = values('HVG'), values('non-HVG')
+    if a.empty or b.empty:
+        return a, b, np.nan, np.nan
+    u, p = mannwhitneyu(a, b, alternative='two-sided')
+    return a, b, u, p
+
+
 def plot_hvg_comparison(method, dataset, merged_csv_dir, output_dir, box_width=0.5, violin_alpha=0.15, box_fill_alpha=0.4, outlier=False, outlier_size=10, outlier_alpha=0.6, rasterize_outliers=False, dpi=300, show=False, subplot_spacing=0.012, left_margin=0.05, right_margin=0.01, spine_linewidth=2.5, box_linewidth=2.0):
     """Plot six HVG/non-HVG metric comparisons in a horizontal panel."""
     os.makedirs(output_dir, exist_ok=True)
@@ -47,14 +62,11 @@ def plot_hvg_comparison(method, dataset, merged_csv_dir, output_dir, box_width=0
     subplot_area_center = (subplot_area_left + subplot_area_right) / 2
     for idx, metric in enumerate(metrics):
         ax = axes[idx]
-        hvg_vals = df.loc[df['hvg_status'] == 'HVG', metric].dropna()
-        non_hvg_vals = df.loc[df['hvg_status'] == 'non-HVG', metric].dropna()
-        if len(hvg_vals) > 0 and len(non_hvg_vals) > 0:
-            statistic, p_value = mannwhitneyu(hvg_vals, non_hvg_vals, alternative='two-sided')
-        else:
-            p_value = 1.0
+        hvg_vals, non_hvg_vals, _, p_value = compare_groups(df, metric)
         sig_label_fontsize = XLABEL_FONTSIZE * 1.0
-        if p_value < 0.001:
+        if not np.isfinite(p_value):
+            sig_label = 'NA'
+        elif p_value < 0.001:
             sig_label = '***'
         elif p_value < 0.01:
             sig_label = '**'
@@ -101,7 +113,7 @@ def plot_hvg_comparison(method, dataset, merged_csv_dir, output_dir, box_width=0
                     scatter.set_rasterized(True)
         y_max = max(hvg_vals.max() if len(hvg_vals) > 0 else 0, non_hvg_vals.max() if len(non_hvg_vals) > 0 else 0)
         y_min = min(hvg_vals.min() if len(hvg_vals) > 0 else 0, non_hvg_vals.min() if len(non_hvg_vals) > 0 else 0)
-        y_range = y_max - y_min
+        y_range = y_max - y_min or max(abs(y_max), 1.0) * .1
         line_y = y_max + y_range * 0.05
         sig_y = line_y + y_range * 0.01
         ax.plot([0, 1], [line_y, line_y], 'k-', linewidth=0.4, zorder=4)

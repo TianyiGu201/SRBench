@@ -45,21 +45,8 @@ def build_gt_hist_by_he_grid(coords_yx: np.ndarray, pd_h: int, pd_w: int, he_h: 
     coords_yx: (N,2) float, columns [y, x] in HE pixel coordinate system
     returns hist: (pd_h, pd_w) counts (zeros where uncovered)
     """
-    hist = np.zeros((pd_h, pd_w), dtype=np.float32)
-    if coords_yx is None:
-        raise ValueError("Reference coordinates are required")
-    if coords_yx.size == 0:
-        return hist
-    patch_h = he_h / float(pd_h)
-    patch_w = he_w / float(pd_w)
-    y = coords_yx[:, 0]
-    x = coords_yx[:, 1]
-    yi = np.floor(y / patch_h).astype(np.int64)
-    xi = np.floor(x / patch_w).astype(np.int64)
-    yi = np.clip(yi, 0, pd_h - 1)
-    xi = np.clip(xi, 0, pd_w - 1)
-    np.add.at(hist, (yi, xi), 1.0)
-    return hist
+    from pipeline.metrics.grid import transcript_histogram
+    return transcript_histogram(coords_yx, pd_h, pd_w, he_h, he_w, dtype=np.float32)
 
 def plt_qq(pred, truth, method: str, *, sat: float=0.8, inner: float=0.6, show_legend: bool=True, legend_loc: str='upper left', file_name: str | None=None, s: float=1, alpha: float=1.0, dpi: int=300, min_ticks: int=5):
     """
@@ -101,10 +88,10 @@ def plt_qq(pred, truth, method: str, *, sat: float=0.8, inner: float=0.6, show_l
     truth = np.asarray(truth, dtype=float).ravel()
     if pred.shape != truth.shape:
         raise ValueError(f'pred and truth must have the same shape. Got {pred.shape} vs {truth.shape}')
-    if sat <= 0:
+    if not np.isfinite(sat) or sat <= 0:
         raise ValueError('sat must be > 0')
-    if inner < 0:
-        raise ValueError('inner must be >= 0')
+    if not np.isfinite(inner) or not 0 <= inner < sat:
+        raise ValueError('Expected 0 <= inner < sat')
     diff = pred - truth
     color_values = np.zeros_like(diff, dtype=float)
     mask_nonzero = truth > 0
@@ -146,7 +133,8 @@ def plt_qq(pred, truth, method: str, *, sat: float=0.8, inner: float=0.6, show_l
     ax.set_ylabel('Ground Truth', fontsize=AXIS_LABEL_FONTSIZE)
     ax.tick_params(axis='both', which='both', labelsize=TICK_FONTSIZE)
     if show_legend:
-        handles = [Patch(facecolor='#0d47a1', edgecolor='none', label='Underestimation (>60% below GT)'), Patch(facecolor='#d7191c', edgecolor='none', label='Within 60% of GT'), Patch(facecolor='#ffa000', edgecolor='none', label='Overestimation (>60% above GT)')]
+        threshold = f"{inner * 100:g}%"
+        handles = [Patch(facecolor='#0d47a1', edgecolor='none', label=f'Underestimation (>{threshold} below GT)'), Patch(facecolor='#d7191c', edgecolor='none', label=f'Within {threshold} of GT'), Patch(facecolor='#ffa000', edgecolor='none', label=f'Overestimation (>{threshold} above GT)')]
         ax.legend(handles=handles, ncol=1, loc=legend_loc, bbox_to_anchor=(1.02, 1), frameon=False, fontsize=LEGEND_FONTSIZE, handlelength=1.2, handletextpad=0.5, columnspacing=1.2, borderaxespad=0.3)
     if file_name:
         plt.savefig(file_name, format='pdf', dpi=dpi, bbox_inches='tight', pad_inches=0.02)

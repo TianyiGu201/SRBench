@@ -39,21 +39,8 @@ def build_gt_hist_by_he_grid(coords_yx: np.ndarray, pd_h: int, pd_w: int, he_h: 
     coords_yx: (N,2) float, columns [y, x] in HE pixel coordinate system
     returns hist: (pd_h, pd_w) counts (zeros where uncovered)
     """
-    hist = np.zeros((pd_h, pd_w), dtype=np.float32)
-    if coords_yx is None:
-        raise ValueError("Reference coordinates are required")
-    if coords_yx.size == 0:
-        return hist
-    patch_h = he_h / float(pd_h)
-    patch_w = he_w / float(pd_w)
-    y = coords_yx[:, 0]
-    x = coords_yx[:, 1]
-    yi = np.floor(y / patch_h).astype(np.int64)
-    xi = np.floor(x / patch_w).astype(np.int64)
-    yi = np.clip(yi, 0, pd_h - 1)
-    xi = np.clip(xi, 0, pd_w - 1)
-    np.add.at(hist, (yi, xi), 1.0)
-    return hist
+    from pipeline.metrics.grid import transcript_histogram
+    return transcript_histogram(coords_yx, pd_h, pd_w, he_h, he_w, dtype=np.float32)
 
 def plot_spatial_gene_prediction(data_path_root: str, method: str, simulation: str, gene_name: str, vmin=0, vmax=20, use_max=False, cmap='RdBu_r', cbar_position='right', fig_name=None):
     """

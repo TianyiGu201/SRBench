@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import pickle
+import tempfile
 from array import array
 from pathlib import Path
 
@@ -45,6 +46,26 @@ def reference_key(*paths, settings):
                 part.update(chunk)
             digest.update(part.digest())
     return digest.hexdigest()[:24]
+
+
+def write_metric_csv(path, rows, *, force=False):
+    """Publish a completed table without accidentally replacing another run."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, mode="w", encoding="utf-8",
+                                     newline="", delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            writer = csv.writer(stream)
+            writer.writerow(COLUMN_NAMES)
+            writer.writerows(rows)
+            stream.close()
+            if force:
+                os.replace(temp, target)
+            else:
+                os.link(temp, target)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def save_json(obj, path):
@@ -407,20 +428,11 @@ def build_gt_gene_coords(rows, feature_col="feature_name", y_col_idx=2, x_col_id
 
 
 def build_gt_hist(coords, pd_h, pd_w, he_h, he_w):
-    hist = np.zeros((int(pd_h), int(pd_w)), dtype=np.float64)
-    if coords is None:
-        raise ValueError("A reference coordinate array is required")
-    if len(coords) == 0:
-        return hist
-
-    coords = np.asarray(coords, dtype=np.float64)
-    if not np.isfinite(coords).all():
-        raise ValueError("Reference coordinates must be finite")
-    y = np.clip(np.floor(coords[:, 0] / max(he_h / pd_h, EPS)).astype(int), 0, pd_h - 1)
-    x = np.clip(np.floor(coords[:, 1] / max(he_w / pd_w, EPS)).astype(int), 0, pd_w - 1)
-    np.add.at(hist, (y, x), 1.0)
-    return hist
-
+    if __package__:
+        from .grid import transcript_histogram
+    else:
+        from grid import transcript_histogram
+    return transcript_histogram(coords, pd_h, pd_w, he_h, he_w)
 
 def build_visiumhd_gt_cache_name(gt_row_range, gt_col_range):
     return f"r{int(gt_row_range[0])}_{int(gt_row_range[1])}__c{int(gt_col_range[0])}_{int(gt_col_range[1])}"

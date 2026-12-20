@@ -1,4 +1,4 @@
-"""Command-line entry points for the reported SRBench analyses.
+"""Command-line entry points for SRBench analyses.
 
 Run from the archive root: python -m pipeline.analysis.cli --help
 The numerical implementations live in the companion modules.
@@ -33,6 +33,8 @@ def main(argv=None):
     q.add_argument('--input-dir', type=Path, required=True)
     q.add_argument('--datasets', nargs='+', required=True)
     q.add_argument('--output-dir', type=Path, required=True)
+    q.add_argument('--ties', choices=['reference', 'average'], default='reference',
+                   help='Resolve equal scores by the reference table order or give them average ranks')
     q.add_argument('--plot', action='store_true')
     q = sub.add_parser('hvg', help='HVG/non-HVG figures and two-sided Mann–Whitney U-test results')
     q.add_argument('--input-dir', type=Path, required=True)
@@ -79,13 +81,12 @@ def main(argv=None):
             str(args.metric_root), str(out), config['method_datasets'])
     elif args.task == 'rank-insample':
         module = load('fig2_insample')
-        df = module.build_df_for_plot(str(args.input_dir), args.datasets, methods=METHODS)
+        df = module.build_df_for_plot(str(args.input_dir), args.datasets, methods=METHODS, ties=args.ties)
         df.to_csv(out / 'insample_gene_metrics_and_ranks.csv', index=False, float_format='%.17g')
-        df[['dataset', 'method', 'PArank', 'SArank']].drop_duplicates().to_csv(out / 'method_ranks.csv', index=False)
+        df[['dataset', 'method'] + module.RANK_COLUMNS].drop_duplicates().to_csv(out / 'method_ranks.csv', index=False)
         if args.plot:
             module.plot_panel_from_df(df, method_order=METHODS, plot_name=str(out / 'insample_overview.pdf'), show=False)
     elif args.task in {'hvg', 'strata'}:
-        from scipy.stats import mannwhitneyu
         rows = []
         levels = ['Low', 'Medium', 'High']
         for method in args.methods:
@@ -95,11 +96,7 @@ def main(argv=None):
                 raise ValueError(f'Duplicate gene identifiers: {path}')
             if args.task == 'hvg':
                 for metric in METRICS:
-                    a = pd.to_numeric(df.loc[df.hvg_status == 'HVG', metric], errors='coerce').dropna()
-                    b = pd.to_numeric(df.loc[df.hvg_status == 'non-HVG', metric], errors='coerce').dropna()
-                    if not np.isfinite(a).all() or not np.isfinite(b).all():
-                        raise ValueError(f'Non-finite {metric} values: {path}')
-                    statistic, pv = mannwhitneyu(a, b, alternative='two-sided') if len(a) and len(b) else (np.nan, np.nan)
+                    a, b, statistic, pv = load('fig3_hvg').compare_groups(df, metric)
                     rows.append(dict(dataset=args.dataset, method=method, metric=metric,
                                      n_HVG=len(a), n_non_HVG=len(b), U=statistic, P_value=pv,
                                      test='two-sided Mann-Whitney U', adjustment='none'))

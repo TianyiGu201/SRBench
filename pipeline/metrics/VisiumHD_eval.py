@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 
 import argparse
-import csv
 import os
 
 import numpy as np
 
 if __package__:
     from .spatial_eval_common import (
-        COLUMN_NAMES,
+        write_metric_csv,
         EPS,
         algorithm_key,
         build_unique_names,
@@ -16,7 +15,6 @@ if __package__:
         collect_sample_dirs,
         crop_array_by_range,
         dump_pkl_gz,
-        ensure_dir,
         evaluate_pair,
         find_pred_file,
         gene_grid_from_anndata,
@@ -36,7 +34,7 @@ if __package__:
     )
 else:
     from spatial_eval_common import (
-        COLUMN_NAMES,
+        write_metric_csv,
         EPS,
         algorithm_key,
         build_unique_names,
@@ -44,7 +42,6 @@ else:
         collect_sample_dirs,
         crop_array_by_range,
         dump_pkl_gz,
-        ensure_dir,
         evaluate_pair,
         find_pred_file,
         gene_grid_from_anndata,
@@ -62,14 +59,6 @@ else:
         save_json,
         should_filter_gene,
     )
-
-
-def write_csv(path, rows):
-    ensure_dir(os.path.dirname(path))
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f)
-        writer.writerow(COLUMN_NAMES)
-        writer.writerows(rows)
 
 
 def detect_range(args):
@@ -110,8 +99,8 @@ def evaluate_one_head(sample_dir, head_name, pred_subdir, out_dir, gt_cache_dir,
 
     out_csv = os.path.join(out_dir, f"{args.name_map[sample_dir]}.csv")
     if os.path.exists(out_csv) and not args.force:
-        print(f"[SKIP] output exists: {out_csv}")
-        return
+        raise FileExistsError(f"{out_csv} exists. Choose a fresh output directory "
+                              "or use --force to recompute and replace the table.")
 
     gt_row_range = tuple(range_info["gt_row_range"])
     gt_col_range = tuple(range_info["gt_col_range"])
@@ -161,7 +150,7 @@ def evaluate_one_head(sample_dir, head_name, pred_subdir, out_dir, gt_cache_dir,
     if missing:
         print(f"[WARN] {sample_dir} ({head_name}): {missing} genes without predictions")
 
-    write_csv(out_csv, rows)
+    write_metric_csv(out_csv, rows, force=args.force)
     print(f"[DONE] saved: {out_csv}")
 
 
@@ -187,7 +176,7 @@ def build_parser():
     p2.add_argument("--tissue-positions", required=True, help="tissue_positions parquet path")
     p2.add_argument("--gt-data", required=True, help="10x h5 path")
     p2.add_argument("--no-recursive", action="store_true")
-    p2.add_argument("--force", action="store_true")
+    p2.add_argument("--force", action="store_true", help="Recompute and replace existing metric CSVs")
     p2.add_argument("--eps", type=float, default=EPS)
     p2.add_argument("--manually-reviewed", action="store_true", help="Confirm auxiliary ranges have been inspected and finalized manually")
 

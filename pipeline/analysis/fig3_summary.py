@@ -23,7 +23,7 @@ def zscore(x: pd.Series) -> np.ndarray:
     x = x.astype(float)
     std = x.std(ddof=0)
     if std == 0 or np.isnan(std):
-        return np.zeros(len(x), dtype=float)
+        return np.where(x.isna(), np.nan, 0.0)
     return ((x - x.mean()) / std).to_numpy(dtype=float)
 
 def build_task_scores(df: pd.DataFrame) -> pd.DataFrame:
@@ -108,7 +108,7 @@ def _set_limits_focus_main_quadrant(ax, x, y, q_low=0, q_high=100, pad_frac=0.08
 def scatter_with_method_mean_and_iqr(ax, df_task, method_order, focus_quantiles=(0, 100)):
     """
     Small points: dataset–method
-    Large point + x/y error bars: across-dataset mean ± IQR (25–75%) for each method
+    Large point + x/y error bars: across-dataset mean and IQR (25–75%) for each method
     (Legend handled externally.)
     """
     df_task = df_task[df_task['method'].isin(method_order)].copy()
@@ -130,7 +130,11 @@ def scatter_with_method_mean_and_iqr(ax, df_task, method_order, focus_quantiles=
         mean_y = float(np.mean(y_fin))
         q1_x, q3_x = (float(np.percentile(x_fin, 25)), float(np.percentile(x_fin, 75)))
         q1_y, q3_y = (float(np.percentile(y_fin, 25)), float(np.percentile(y_fin, 75)))
-        ax.errorbar(mean_x, mean_y, xerr=[[mean_x - q1_x], [q3_x - mean_x]], yerr=[[mean_y - q1_y], [q3_y - mean_y]], fmt='o', markersize=6, markerfacecolor=colors[m], markeredgecolor='black', markeredgewidth=0.5, ecolor=colors[m], elinewidth=0.8, capsize=2.5, capthick=0.8, zorder=6)
+        # The mean can lie outside the interquartile interval.
+        ax.hlines(mean_y, q1_x, q3_x, color=colors[m], linewidth=.8, zorder=5)
+        ax.vlines(mean_x, q1_y, q3_y, color=colors[m], linewidth=.8, zorder=5)
+        ax.plot(mean_x, mean_y, 'o', markersize=6, markerfacecolor=colors[m],
+                markeredgecolor='black', markeredgewidth=.5, zorder=6)
     x_all = df_task['Delta_gene_expression_level'].to_numpy(float)
     y_all = df_task['Delta_spatial_variability'].to_numpy(float)
     ql, qh = focus_quantiles
@@ -144,7 +148,7 @@ def scatter_with_method_mean_and_iqr(ax, df_task, method_order, focus_quantiles=
 def build_right_legend_handles(method_order):
     colors = _method_colors(method_order)
     method_handles = [Line2D([0], [0], marker='o', linestyle='None', markerfacecolor=colors[m], markeredgecolor='none', markersize=4, label=m) for m in method_order]
-    summary_handle = Line2D([0], [0], marker='o', linestyle='None', markerfacecolor='white', markeredgecolor='black', markersize=5, label='Across-dataset mean ± IQR')
+    summary_handle = Line2D([0], [0], marker='o', linestyle='None', markerfacecolor='white', markeredgecolor='black', markersize=5, label='Across-dataset mean and IQR')
     return method_handles + [summary_handle]
 
 def make_one_page_pdf(df_summary, out_pdf):
@@ -198,6 +202,8 @@ def run_overall_summary(input_dir: str, out_summary_csv: str, out_pdf: str):
     summary = pd.concat([contr_pred, contr_struct], ignore_index=True)
     summary['method'] = pd.Categorical(summary['method'], categories=METHOD_ORDER, ordered=True)
     summary = summary.sort_values(['task', 'method', 'dataset']).reset_index(drop=True)
+    for path in (out_summary_csv, out_pdf):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     summary.to_csv(out_summary_csv, index=False)
     make_one_page_pdf(summary[['dataset', 'method', 'task', 'Delta_gene_expression_level', 'Delta_spatial_variability']], out_pdf)
     print('Saved summary CSV:', out_summary_csv)

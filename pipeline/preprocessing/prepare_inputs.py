@@ -1,9 +1,31 @@
 """Package existing counts and coordinates without changing the simulation geometry."""
 from __future__ import annotations
 import argparse
+import csv
 import json
 from pathlib import Path
 import shutil
+import warnings
+
+
+def _read_spots(path):
+    """Check the original header before pandas can rename duplicate columns."""
+    import pandas as pd
+    with open(path, encoding='utf-8-sig', newline='') as handle:
+        header = next(csv.reader(handle, delimiter='\t'), [])
+    fields = header[1:]
+    if not fields or any(not name.strip() or name.strip() != name for name in fields) or len(set(fields)) != len(fields):
+        raise ValueError(f'Expected unique, nonempty column names after the barcode in {path}')
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', pd.errors.ParserWarning)
+        table = pd.read_csv(path, sep='\t', header=0, names=range(len(header)),
+                            dtype={0: str}, na_filter=False, index_col=False)
+    barcodes = table.pop(0)
+    if barcodes.str.strip().eq('').any() or not barcodes.is_unique:
+        raise ValueError(f'Barcodes must be nonempty and unique in {path}')
+    table.columns = fields
+    table.index = pd.Index(barcodes, name='spot')
+    return table
 
 
 def prepare(counts_path, locations_path, image_path, output_dir, pixel_size,
@@ -13,19 +35,15 @@ def prepare(counts_path, locations_path, image_path, output_dir, pixel_size,
     import pandas as pd
     from PIL import Image
     from scipy.sparse import csc_matrix
-    if pixel_size <= 0 or spot_diameter <= 0:
+    if not np.isfinite([pixel_size, spot_diameter]).all() or pixel_size <= 0 or spot_diameter <= 0:
         raise ValueError('Physical pixel size and spot diameter must be positive')
-    counts = pd.read_csv(counts_path, sep='\t', index_col=0)
-    locations = pd.read_csv(locations_path, sep='\t', index_col=0)
-    counts.index = counts.index.astype(str)
-    locations.index = locations.index.astype(str)
-    if not counts.index.is_unique or not locations.index.is_unique or not counts.columns.is_unique:
-        raise ValueError('Barcodes and gene names must be unique')
+    counts = _read_spots(counts_path).apply(pd.to_numeric, errors='raise')
+    locations = _read_spots(locations_path)
     if set(counts.index) != set(locations.index):
         raise ValueError('Counts and locations contain different barcodes')
     if not {'x', 'y'}.issubset(locations.columns):
         raise ValueError('Location columns must include x and y')
-    locations = locations.loc[counts.index, ['x', 'y']]
+    locations = locations.loc[counts.index, ['x', 'y']].apply(pd.to_numeric, errors='raise')
     if gene_list is not None:
         genes = Path(gene_list).read_text(encoding='utf-8').splitlines()
         if not genes or len(set(genes)) != len(genes):
@@ -39,12 +57,18 @@ def prepare(counts_path, locations_path, image_path, output_dir, pixel_size,
         raise ValueError('Counts must be a nonempty finite nonnegative matrix')
     if not np.isfinite(locations.to_numpy()).all():
         raise ValueError('Locations must be finite')
+    with Image.open(image_path) as source:
+        width, height = source.size
+    outside = ((locations.x < 0) | (locations.x >= width) |
+               (locations.y < 0) | (locations.y >= height))
+    if outside.any():
+        raise ValueError(f'{outside.sum()} spot centers outside the image. Check registration and crop bounds.')
     if features_path:
-        features = pd.read_csv(features_path, sep='\t', dtype=str)
+        features = pd.read_csv(features_path, sep='\t', dtype=str, keep_default_na=False)
         if not {'id', 'name'}.issubset(features.columns) or not features['name'].is_unique:
             raise ValueError('Feature metadata requires unique name and id columns')
         features = features.set_index('name').reindex(counts.columns).rename_axis('name').reset_index()
-        if features['id'].isna().any():
+        if features['id'].isna().any() or features['id'].str.strip().eq('').any():
             raise ValueError('Feature metadata is missing expression-matrix genes')
     else:
         features = pd.DataFrame({'id': counts.columns, 'name': counts.columns})
@@ -52,6 +76,9 @@ def prepare(counts_path, locations_path, image_path, output_dir, pixel_size,
         if field not in features:
             features[field] = default
         features[field] = features[field].fillna(default)
+    radius = spot_diameter / (2 * pixel_size) if radius_pixels is None else float(radius_pixels)
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError('Radius must be finite and positive')
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     if any(output_dir.iterdir()):
@@ -62,9 +89,6 @@ def prepare(counts_path, locations_path, image_path, output_dir, pixel_size,
     locations.to_csv(output_dir / 'locs-raw.tsv', sep='\t', index_label='spot')
     (output_dir / 'gene-names.txt').write_text('\n'.join(counts.columns) + '\n', encoding='utf-8')
     (output_dir / 'pixel-size-raw.txt').write_text(str(pixel_size), encoding='utf-8')
-    radius = spot_diameter / (2 * pixel_size) if radius_pixels is None else float(radius_pixels)
-    if radius <= 0:
-        raise ValueError('Radius must be positive')
     (output_dir / 'radius-raw.txt').write_text(str(radius), encoding='utf-8')
     (output_dir / 'radius.txt').write_text(str(round(radius)), encoding='utf-8')
     # Keep the source image unchanged for matrix-format methods.

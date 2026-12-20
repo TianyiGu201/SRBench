@@ -29,7 +29,17 @@ It does not change metric values or gene-group annotations.
 
 The six output names are `XFuse`, `TESLA`, `iSTAR`, `scstGCN`, `SuperST_t` and `SuperST_t_g`. Exact dataset identifiers are recorded in `gene_selection.DATASET_NAME_TO_ID`.
 
+### How to read the in-sample ranking table
+
+`rank-insample` ranks gene–method measurements within a dataset for each metric, with average ranks for equal measurements. It then ranks methods by their mean gene rank. Prediction accuracy (PA) combines the method ranks for PCC, SCC, JSD and KLD. Structural accuracy (SA) combines SSIM and PSNR. Lower divergence and higher correlation, SSIM and PSNR are better.
+
+`method_ranks.csv` reports the valid gene counts, metric ranks, mean ranks and final ranks. A composite is blank when a method lacks a defined rank for any required metric. A warning indicates differences in gene identifiers across methods. Inspect capitalization, missing genes and coverage before interpreting the comparison. The workflow keeps the supplied gene sets.
+
+The default `--ties reference` resolves equal method scores in the order iSTAR, scstGCN, TESLA, XFuse, SuperST_t, SuperST_t_g. This reproduces the archived ranking table for the corresponding inputs. The order is independent of plot order. For new comparisons, `--ties average` retains ties at both method-ranking steps. For example, tied second and third places each receive 2.5. The `PA_tied` and `SA_tied` columns mark equal composite scores before the final ranking. Report the policy used when counting top placements.
+
 ## 2. Gene-level effects
+
+The HVG comparison displays `NA` and leaves test statistics blank if either group has no evaluable values.
 
 Classified CSVs need `gene`, `dataset`, `method`, the six metrics, `hvg_status`, `morans_I`, `gt_counts`, `Gene_Expression_Level` and `Spatial_Variability_Level`.
 
@@ -84,7 +94,7 @@ python -m pipeline.analysis.gene_selection --insample-dir RESULTS/source_tables/
 
 The full-study command requires all 13 datasets and six outputs for in-sample selection, plus `iSTAR/<dataset>/res_mean.csv` for the 11 resolution datasets. Provide the complete input collection for this command.
 
-The supplied calculation rules are retained: composite scores select three method outputs; their per-gene medians undergo joint metric filtering with the actual dataset-specific threshold-relaxation sequence; candidates are ordered by median PARnorm. Cross-resolution selection ranks genes **within each configuration**, then summarizes ranks over configurations, applies quality, CV and condition-count criteria, and uses the retained composite ranking. This ranking scope differs from the resolution-curve ranking scope above. Overlap uses a one-sided Fisher exact test. The export contains Tables 3–5 and gene-level selection audits.
+The top-gene analysis selects three outputs by a composite of normalized method medians. This selection is independent of the PA and SA ranks in `rank-insample`. For these three outputs, the workflow filters per-gene medians using dataset-specific thresholds and orders candidates by median PARnorm. Cross-resolution selection ranks genes **within each configuration**, then summarizes ranks over configurations, applies quality, CV and condition-count criteria, and uses the retained composite ranking. This ranking scope differs from the resolution-curve ranking scope above. Overlap uses a one-sided Fisher exact test. The export contains Tables 3–5 and gene-level selection audits.
 
 ## 6. Post hoc absolute in-sample summaries: Table 2
 

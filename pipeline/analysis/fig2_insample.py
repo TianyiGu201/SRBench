@@ -1,6 +1,7 @@
 """Aggregate repeated in-sample metrics, calculate robustness and rank methods."""
 from __future__ import annotations
 import os
+import warnings
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -77,7 +78,7 @@ def merge_by_method_datasets_and_compute_robustness(base_dir, out_dir, method_da
                 fpath = get_rep_file_path(base_dir, method, dataset, rep)
                 if not fpath.exists():
                     raise FileNotFoundError(f'Missing file for method={method}, dataset={dataset}, rep={rep}\nExpected: {fpath}')
-                df = pd.read_csv(fpath)
+                df = pd.read_csv(fpath, dtype={'gene': str}, keep_default_na=False, na_values=[''])
                 missing = [c for c in required_cols if c not in df.columns]
                 if missing:
                     raise ValueError(f'File {fpath} missing columns: {missing}\nColumns found: {list(df.columns)}')
@@ -132,9 +133,9 @@ def load_and_merge_dataset(input_dir: str, dataset_name: str, methods=None, gene
     dfs = []
     for m in methods:
         f = found[m]
-        df = pd.read_csv(f)
-        if gene_col not in df.columns:
-            raise ValueError(f"File {f} does not contain gene column '{gene_col}'")
+        df = pd.read_csv(f, dtype={gene_col: str}, keep_default_na=False, na_values=[''])
+        if gene_col not in df or df.empty or df[gene_col].isna().any() or df[gene_col].duplicated().any():
+            raise ValueError(f'Expected one row per gene in {f}')
         df['dataset'] = dataset_name
         df['method'] = m
         for c in METRICS + ['PArobustness', 'SArobustness']:
@@ -144,46 +145,69 @@ def load_and_merge_dataset(input_dir: str, dataset_name: str, methods=None, gene
     out = pd.concat(dfs, ignore_index=True)
     return out
 
-def _unique_rank_by_sort(values: pd.Series, methods: pd.Series, method_order):
-    """Assign ranks 1..N, breaking ties by the supplied method order."""
-    order_map = {m: i for i, m in enumerate(method_order)}
-    v = values.astype(float).copy()
-    v2 = v.values.copy()
-    v2[~np.isfinite(v2)] = np.inf
-    mkey = np.array([order_map.get(m, 10 ** 9) for m in methods.values], dtype=np.int64)
-    idx = np.lexsort((mkey, v2))
-    ranks = np.empty_like(idx, dtype=np.int64)
-    ranks[idx] = np.arange(1, len(idx) + 1)
-    return ranks
+# This order reproduces the archived in-sample ranking table. Display order is independent.
+REFERENCE_TIE_ORDER = ('iSTAR', 'scstGCN', 'TESLA', 'XFuse', 'SuperST_t', 'SuperST_t_g')
+RANK_COLUMNS = ['PArank', 'SArank', 'PA_rank_mean', 'SA_rank_mean', 'PA_tied', 'SA_tied',
+                'tie_policy', 'n_genes'] + [f'rank_{m}' for m in METRICS] + [f'n_{m}' for m in METRICS]
 
-def merge_and_rank_strict(df: pd.DataFrame, gene_col='gene', method_order=None, require_n_methods=6):
-    """Add PArank and SArank within each dataset, with lower JSD/KLD ranked better."""
-    if method_order is None:
-        method_order = DEFAULT_METHODS
-    need = set(['dataset', 'method', gene_col] + METRICS)
-    miss = [c for c in need if c not in df.columns]
-    if miss:
-        raise ValueError(f'Input dataframe is missing required columns: {miss}')
-    gene_level = df.groupby(['dataset', 'method', gene_col], as_index=False)[METRICS].mean()
+
+def _method_ranks(values, methods, order):
+    """Rank defined scores only. An absent order keeps ties at their average rank."""
+    if order is None:
+        return values.rank(method='average')
+    priority = methods.map({name: i for i, name in enumerate(order)})
+    if priority.isna().any() or len(set(order)) != len(order):
+        raise ValueError('Tie order must list each method once. Use average ties for other methods.')
+    return values.loc[priority.sort_values().index].rank(method='first').reindex(values.index)
+
+
+def merge_and_rank_strict(df: pd.DataFrame, gene_col='gene', method_order=None, require_n_methods=6,
+                          *, ties='reference'):
+    """Rank pooled gene scores within datasets, then combine method ranks.
+
+    method_order is an explicit tie order for callers of the original Python API.
+    Passing ties='average' retains tied methods at the same rank.
+    """
+    if ties not in ('reference', 'average') or (ties == 'average' and method_order is not None):
+        raise ValueError('Choose reference ties, average ties or one explicit method order')
+    order = None if ties == 'average' else (REFERENCE_TIE_ORDER if method_order is None else tuple(method_order))
+    keys = ['dataset', 'method', gene_col]
+    missing = set(keys + METRICS) - set(df.columns)
+    if missing:
+        raise ValueError(f'Missing columns: {sorted(missing)}')
+    if df.empty or df[keys].isna().any().any():
+        raise ValueError('Expected nonempty data with dataset, method and gene identifiers')
+    work = df[keys + METRICS].copy()
+    # Infinite PSNR denotes a perfect match. Keep it in the ordering.
+    if np.isinf(work[[m for m in METRICS if m != 'PSNR']].to_numpy(dtype=float)).any() or (work.PSNR == -np.inf).any():
+        raise ValueError('Only positive infinite PSNR is supported')
+    gene_level = work.groupby(keys, as_index=False, observed=True)[METRICS].mean()
     method_rows = []
-    for ds, sub in gene_level.groupby('dataset', sort=False):
-        methods_in = sub['method'].dropna().unique().tolist()
-        if require_n_methods is not None and len(methods_in) != require_n_methods:
-            raise ValueError(f'[{ds}] number of methods={len(methods_in)}, required={require_n_methods}.\nobserved methods: {methods_in}')
-        tmp = sub.copy()
-        for m in METRICS:
-            tmp[f'global_rank_{m}'] = tmp[m].rank(ascending=ASCENDING[m], method='average')
-        method_mean = tmp.groupby(['dataset', 'method'], as_index=False)[[f'global_rank_{m}' for m in METRICS]].mean().rename(columns={f'global_rank_{m}': f'mean_gene_rank_{m}' for m in METRICS})
-        for m in METRICS:
-            method_mean[f'rank_{m}'] = _unique_rank_by_sort(values=method_mean[f'mean_gene_rank_{m}'], methods=method_mean['method'], method_order=method_order).astype(float)
-        method_mean['PA_rank_mean'] = method_mean[[f'rank_{m}' for m in ['PCC', 'SCC', 'JSD', 'KLD']]].mean(axis=1)
-        method_mean['SA_rank_mean'] = method_mean[[f'rank_{m}' for m in ['SSIM', 'PSNR']]].mean(axis=1)
-        method_mean['PArank'] = _unique_rank_by_sort(values=method_mean['PA_rank_mean'], methods=method_mean['method'], method_order=method_order).astype(float)
-        method_mean['SArank'] = _unique_rank_by_sort(values=method_mean['SA_rank_mean'], methods=method_mean['method'], method_order=method_order).astype(float)
-        method_rows.append(method_mean[['dataset', 'method', 'PArank', 'SArank']])
+    for ds, sub in gene_level.groupby('dataset', sort=False, observed=True):
+        n = sub.method.nunique()
+        if require_n_methods is not None and n != require_n_methods:
+            raise ValueError(f'[{ds}] observed {n} methods, expected {require_n_methods}')
+        groups = sub.groupby('method', observed=True)
+        if sub[gene_col].nunique() != groups.size().min():
+            warnings.warn(f'[{ds}] Gene sets differ across methods. Review identifiers and coverage before comparing ranks.', stacklevel=2)
+        scores = groups.size().rename('n_genes').reset_index()
+        scores['dataset'] = ds
+        scores['tie_policy'] = ties if method_order is None else 'explicit'
+        for metric in METRICS:
+            pooled = sub[metric].rank(ascending=ASCENDING[metric], method='average')
+            by_method = pooled.groupby(sub.method, observed=True)
+            scores[f'n_{metric}'] = scores.method.map(by_method.count())
+            means = scores.method.map(by_method.mean()).astype(float)
+            scores[f'rank_{metric}'] = _method_ranks(means, scores.method, order)
+        for task, metrics in [('PA', ('PCC', 'SCC', 'JSD', 'KLD')), ('SA', ('SSIM', 'PSNR'))]:
+            mean = scores[[f'rank_{m}' for m in metrics]].mean(axis=1, skipna=False)
+            scores[f'{task}_rank_mean'] = mean
+            scores[f'{task}_tied'] = mean.notna() & mean.duplicated(keep=False)
+            scores[f'{task}rank'] = _method_ranks(mean, scores.method, order)
+        method_rows.append(scores)
     ranks = pd.concat(method_rows, ignore_index=True)
-    out = df.merge(ranks, on=['dataset', 'method'], how='left')
-    return out
+    return df.drop(columns=RANK_COLUMNS, errors='ignore').merge(
+        ranks, on=['dataset', 'method'], how='left', validate='many_to_one')
 
 def _reverse_cmap_name(name: str) -> str:
     """Return the reversed colormap name."""
@@ -191,7 +215,7 @@ def _reverse_cmap_name(name: str) -> str:
         return name[:-2]
     return name + '_r'
 
-def build_df_for_plot(input_dir: str, dataset_names, methods=None, gene_col='gene', require_n_methods=6):
+def build_df_for_plot(input_dir: str, dataset_names, methods=None, gene_col='gene', require_n_methods=6, *, ties='reference'):
     if methods is None:
         methods = DEFAULT_METHODS
     if isinstance(dataset_names, str):
@@ -201,7 +225,7 @@ def build_df_for_plot(input_dir: str, dataset_names, methods=None, gene_col='gen
         d = load_and_merge_dataset(input_dir, ds, methods=methods, gene_col=gene_col)
         dfs.append(d)
     df_all = pd.concat(dfs, ignore_index=True)
-    df_all = merge_and_rank_strict(df_all, gene_col=gene_col, method_order=methods, require_n_methods=require_n_methods)
+    df_all = merge_and_rank_strict(df_all, gene_col=gene_col, ties=ties, require_n_methods=require_n_methods)
     return df_all
 
 def _format_tick(val):
@@ -574,7 +598,7 @@ def plot_panel_from_df(df: pd.DataFrame, fig_width_in=16.0, col_widths=None, col
                 ax.yaxis.tick_right()
                 ax.yaxis.set_label_position('right')
                 ax.set_yticks(valid_yticks)
-                ax.set_yticklabels([f'{int(round(r))}' for r in rank_values])
+                ax.set_yticklabels([f'{r:g}' for r in rank_values])
                 ax.tick_params(axis='y', labelsize=fs_cbar_ticks, right=True, left=False, length=2, width=0.8, pad=1)
                 for label in ax.get_yticklabels():
                     label.set_horizontalalignment('left')
