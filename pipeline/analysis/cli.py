@@ -1,6 +1,6 @@
 """Command-line entry points for SRBench analyses.
 
-Run from the archive root: python -m pipeline.analysis.cli --help
+Run from the repository root: python -m pipeline.analysis.cli --help
 The numerical implementations live in the companion modules.
 """
 from __future__ import annotations
@@ -35,36 +35,35 @@ def main(argv=None):
     q.add_argument('--output-dir', type=Path, required=True)
     q.add_argument('--ties', choices=['reference', 'average'], default='reference',
                    help='Resolve equal scores by the reference table order or give them average ranks')
-    q.add_argument('--plot', action='store_true')
-    q = sub.add_parser('hvg', help='HVG/non-HVG figures and two-sided Mann–Whitney U-test results')
+    q = sub.add_parser('hvg', help='HVG/non-HVG counts and two-sided Mann–Whitney U-test results')
     q.add_argument('--input-dir', type=Path, required=True)
     q.add_argument('--dataset', required=True)
     q.add_argument('--methods', nargs='+', default=METHODS)
     q.add_argument('--output-dir', type=Path, required=True)
-    q = sub.add_parser('strata', help='Expression-by-Moran-I heatmaps, means and precise gene counts')
+    q = sub.add_parser('strata', help='Expression-by-Moran-I means and gene counts')
     q.add_argument('--input-dir', type=Path, required=True)
     q.add_argument('--dataset', required=True)
     q.add_argument('--methods', nargs='+', default=METHODS)
     q.add_argument('--output-dir', type=Path, required=True)
-    q = sub.add_parser('gene-effects', help='Fig. 3d standardized high-minus-low contrasts')
+    q = sub.add_parser('gene-effects', help='Standardized high-minus-low contrasts')
     q.add_argument('--input-dir', type=Path, required=True)
     q.add_argument('--output-dir', type=Path, required=True)
     q = sub.add_parser('top-genes', help='In-sample top-gene selection without requiring resolution inputs')
     q.add_argument('--input-dir', type=Path, required=True)
     q.add_argument('--output-dir', type=Path, required=True)
-    q = sub.add_parser('fov', help='FOV rankings, optional location maps and size box plots')
-    q.add_argument('--config', type=Path, required=True, help='fov_dirs, method, optional he_image')
+    q = sub.add_parser('fov', help='Rank fields of view within and across sizes')
+    q.add_argument('--config', type=Path, required=True, help='JSON with fov_dirs by size')
     q.add_argument('--output-dir', type=Path, required=True)
-    q = sub.add_parser('adjacent', help='Gene-paired within-slide/cross-slide figures and Wilcoxon tests')
+    q = sub.add_parser('adjacent', help='Gene-paired within-slide/cross-slide Wilcoxon tests')
     q.add_argument('--input-dir', type=Path, required=True)
     q.add_argument('--methods', nargs='+', required=True)
     q.add_argument('--output-dir', type=Path, required=True)
-    q = sub.add_parser('resolution', help='Replicate means, ranks and mean-only resolution curves')
+    q = sub.add_parser('resolution', help='Replicate means and resolution ranks')
     q.add_argument('--input-dir', type=Path, required=True, help='rep*/scheme/parameter_value.csv')
     q.add_argument('--method', required=True, choices=METHODS)
     q.add_argument('--dataset', required=True)
     q.add_argument('--output-dir', type=Path, required=True)
-    q = sub.add_parser('usability', help='Normalize actual usability observations and draw Fig. 6')
+    q = sub.add_parser('usability', help='Normalize usability observations')
     q.add_argument('--input', type=Path, required=True)
     q.add_argument('--output-dir', type=Path, required=True)
     args = p.parse_args(argv)
@@ -77,15 +76,13 @@ def main(argv=None):
     import pandas as pd
     if args.task == 'insample':
         config = json.loads(args.config.read_text(encoding='utf-8'))
-        load('fig2_insample').merge_by_method_datasets_and_compute_robustness(
+        load('insample').merge_by_method_datasets_and_compute_robustness(
             str(args.metric_root), str(out), config['method_datasets'])
     elif args.task == 'rank-insample':
-        module = load('fig2_insample')
-        df = module.build_df_for_plot(str(args.input_dir), args.datasets, methods=METHODS, ties=args.ties)
+        module = load('insample')
+        df = module.build_rank_table(str(args.input_dir), args.datasets, methods=METHODS, ties=args.ties)
         df.to_csv(out / 'insample_gene_metrics_and_ranks.csv', index=False, float_format='%.17g')
         df[['dataset', 'method'] + module.RANK_COLUMNS].drop_duplicates().to_csv(out / 'method_ranks.csv', index=False)
-        if args.plot:
-            module.plot_panel_from_df(df, method_order=METHODS, plot_name=str(out / 'insample_overview.pdf'), show=False)
     elif args.task in {'hvg', 'strata'}:
         rows = []
         levels = ['Low', 'Medium', 'High']
@@ -96,15 +93,12 @@ def main(argv=None):
                 raise ValueError(f'Duplicate gene identifiers: {path}')
             if args.task == 'hvg':
                 for metric in METRICS:
-                    a, b, statistic, pv = load('fig3_hvg').compare_groups(df, metric)
+                    a, b, statistic, pv = load('hvg').compare_groups(df, metric)
                     rows.append(dict(dataset=args.dataset, method=method, metric=metric,
                                      n_HVG=len(a), n_non_HVG=len(b), U=statistic, P_value=pv,
                                      test='two-sided Mann-Whitney U', adjustment='none'))
-                load('fig3_hvg').plot_hvg_comparison(method, args.dataset, str(args.input_dir), str(out),
-                    box_width=.4, subplot_spacing=.07, spine_linewidth=.4, box_linewidth=.4)
             else:
                 for metric in METRICS:
-                    load('fig3_heatmaps').plot_3x3_metric_heatmap(method, args.dataset, metric, str(args.input_dir), str(out))
                     for spatial in levels:
                         for expression in levels:
                             values = pd.to_numeric(df.loc[
@@ -117,8 +111,8 @@ def main(argv=None):
                                              n_genes=len(values), mean_value=values.mean()))
         pd.DataFrame(rows).to_csv(out / f'{args.task}_statistics.csv', index=False, float_format='%.17g')
     elif args.task == 'gene-effects':
-        load('fig3_summary').run_overall_summary(str(args.input_dir),
-            str(out / 'gene_property_effects.csv'), str(out / 'gene_property_effects.pdf'))
+        load('gene_effects').run_overall_summary(str(args.input_dir),
+            str(out / 'gene_property_effects.csv'))
     elif args.task == 'top-genes':
         module = load('gene_selection')
         frame = module.load_f2_data(str(args.input_dir))
@@ -140,16 +134,9 @@ def main(argv=None):
         resolve = lambda x: str((base / x).resolve()) if not Path(x).is_absolute() else x
         dirs = {str(k): resolve(v) for k, v in config['fov_dirs'].items()}
         big_csv = out / 'fov_gene_metrics.csv'
-        load('fig4_fov').prepare_rank_par_norm_fovsize_level(dirs, str(big_csv))
-        boxes = load('fig4_fov_boxplots')
-        frame, score = boxes.preprocess_PARnorm(str(big_csv))
+        load('fov').prepare_rank_par_norm_fovsize_level(dirs, str(big_csv))
+        frame, _ = load('fov').preprocess_PARnorm(str(big_csv))
         frame.to_csv(big_csv, index=False, float_format='%.17g')
-        sizes = tuple(int(str(k).lower().replace('fov', '').replace('_', '')) for k in dirs)
-        boxes.plot_box_violin_fov(config['method'], str(big_csv), [score], str(out), fov_size_list=sizes)
-        if config.get('he_image'):
-            from PIL import Image
-            image = np.asarray(Image.open(resolve(config['he_image'])))
-            load('fig4_fov').plot_fovs(image, str(big_csv), 'PARnorm', fig_name=str(out / 'fov_location_maps.pdf'))
     elif args.task == 'adjacent':
         from scipy.stats import wilcoxon
         rows = []
@@ -164,25 +151,19 @@ def main(argv=None):
                 statistic, pv = wilcoxon(pair.iloc[:, 0], pair.iloc[:, 1], alternative='two-sided') if len(pair) else (np.nan, np.nan)
                 rows.append(dict(method=method, metric=metric, n_pairs=len(pair), W=statistic,
                                  P_value=pv, test='two-sided Wilcoxon signed-rank', adjustment='none'))
-            load('fig4_adjacent').plot_slice_comparison(method, str(args.input_dir), str(out),
-                box_width=.4, subplot_spacing=.07, spine_linewidth=.4, box_linewidth=.4)
         pd.DataFrame(rows).to_csv(out / 'adjacent_statistics.csv', index=False, float_format='%.17g')
     elif args.task == 'resolution':
         files = sorted(path for path in args.input_dir.glob('*/*/*.csv')
                        if re.fullmatch(r'(?:rep|extra)[0-9]+', path.parent.parent.name))
         if not files:
             raise FileNotFoundError(f'No rep*/scheme/*.csv files in {args.input_dir}')
-        module = load('fig5_resolution')
-        ranked = module.process_data(files, str(out), args.method, args.dataset)
-        colors = dict(proportional='#0072B2', dense='#D55E00', fixed_spotDistance='#009E73', fixed_spotSize='#CC79A7')
-        module.plot_all_metrics(args.dataset, res_rank=ranked, metrics=['PARnorm'] + METRICS,
-                                method=args.method, plt_path=str(out), color_map=colors,
-                                resolution_types=('spotdistance',) if args.method == 'TESLA' else ('spotsize', 'spotdistance'))
+        module = load('resolution')
+        module.process_data(files, str(out), args.method, args.dataset)
     elif args.task == 'usability':
-        module = load('fig6_usability')
+        module = load('usability')
         raw = module._read_usability_table(str(args.input))
         module.compute_normalized_scores(raw).to_csv(out / 'normalized_usability.csv', float_format='%.17g')
-        module.plot_usability_heatmap(raw, save_pdf=str(out / 'usability.pdf'), show=False)
+
 
 
 if __name__ == '__main__':

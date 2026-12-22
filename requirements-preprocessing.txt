@@ -1,4 +1,6 @@
 -r requirements-analysis.txt
+matplotlib>=3.8
+seaborn>=0.13
 h5py>=3.10
 pyarrow>=14
 tifffile

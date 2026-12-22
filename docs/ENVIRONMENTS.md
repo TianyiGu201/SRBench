@@ -3,7 +3,7 @@
 ## Analysis environment
 
 Use Python 3.12 and `requirements-analysis.txt` for CSV/Source Data analyses,
-statistical summaries and plots. `requirements-analysis-tested.txt` records the
+rankings and statistical summaries. `requirements-analysis-tested.txt` records the
 package versions for numerical analysis. Prediction models use separate environments.
 
 ```bash

@@ -1,5 +1,6 @@
 # Dependencies for direct execution of pipeline/metrics/*_eval.py.
 -r requirements-analysis.txt
+matplotlib>=3.8
 scanpy>=1.9
 pyarrow>=14
 h5py>=3.10

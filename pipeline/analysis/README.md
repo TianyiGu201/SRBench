@@ -1,6 +1,6 @@
 # Running the analyses
 
-Run commands from the archive root. Paths named `DATA` refer to supplied or regenerated study data; derived files are written under `RESULTS`. All examples use the Supplementary Table numbering in the manuscript.
+Run commands from the repository root. Supply inputs under `DATA` and write results under `RESULTS`. The current CLI exports numerical results. The [December 20 snapshot](https://github.com/TianyiGu201/SRBench/tree/69dbdc49fc27937d8269b3a2bd90093a09c216ce/pipeline/analysis) includes the earlier plotting commands and their documentation.
 
 ## 1. Choose the input route
 
@@ -8,7 +8,7 @@ Run commands from the archive root. Paths named `DATA` refer to supplied or rege
 
 ```bash
 python -m pipeline.analysis.cli insample --metric-root DATA/metric_csv --config configs/insample.example.json --output-dir RESULTS/merged
-python -m pipeline.analysis.cli rank-insample --input-dir RESULTS/merged --datasets Xe_hsa_breast_c --output-dir RESULTS/ranks --plot
+python -m pipeline.analysis.cli rank-insample --input-dir RESULTS/merged --datasets Xe_hsa_breast_c --output-dir RESULTS/ranks
 ```
 
 **Published gene-level Source Data:** export the existing `*_raw` workbook sheets. These values have already been averaged across runs. No extra averaging is done.
@@ -35,11 +35,11 @@ The six output names are `XFuse`, `TESLA`, `iSTAR`, `scstGCN`, `SuperST_t` and `
 
 `method_ranks.csv` reports the valid gene counts, metric ranks, mean ranks and final ranks. A composite is blank when a method lacks a defined rank for any required metric. A warning indicates differences in gene identifiers across methods. Inspect capitalization, missing genes and coverage before interpreting the comparison. The workflow keeps the supplied gene sets.
 
-The default `--ties reference` resolves equal method scores in the order iSTAR, scstGCN, TESLA, XFuse, SuperST_t, SuperST_t_g. This reproduces the archived ranking table for the corresponding inputs. The order is independent of plot order. For new comparisons, `--ties average` retains ties at both method-ranking steps. For example, tied second and third places each receive 2.5. The `PA_tied` and `SA_tied` columns mark equal composite scores before the final ranking. Report the policy used when counting top placements.
+The default `--ties reference` resolves equal method scores in the order iSTAR, scstGCN, TESLA, XFuse, SuperST_t, SuperST_t_g. This reproduces the archived ranking table for the corresponding inputs. For new comparisons, `--ties average` retains ties at both method-ranking steps. For example, tied second and third places each receive 2.5. The `PA_tied` and `SA_tied` columns mark equal composite scores before the final ranking. Report the policy used when counting top placements.
 
 ## 2. Gene-level effects
 
-The HVG comparison displays `NA` and leaves test statistics blank if either group has no evaluable values.
+If either group has no evaluable values, the HVG comparison leaves the test statistics blank.
 
 Classified CSVs need `gene`, `dataset`, `method`, the six metrics, `hvg_status`, `morans_I`, `gt_counts`, `Gene_Expression_Level` and `Spatial_Variability_Level`.
 
@@ -49,9 +49,9 @@ python -m pipeline.analysis.cli strata --input-dir RESULTS/source_tables/classif
 python -m pipeline.analysis.cli gene-effects --input-dir RESULTS/source_tables/classified --output-dir RESULTS/gene_effects
 ```
 
-- `hvg`: six-metric PDFs and two-sided Mann–Whitney U statistics, P values and per-group n in `hvg_statistics.csv`; these P values are unadjusted.
-- `strata`: six metric heatmaps per method and `strata_statistics.csv` with all nine strata, including n=0 cells, finite gene counts and means.
-- `gene-effects`: within-dataset/method z-score composites, high-minus-low marginal contrasts, `gene_property_effects.csv` and a Fig. 3d PDF. Missing strata are omitted separately in each marginal mean; missing contrasts remain missing. Large markers show across-dataset means and coordinate-wise IQRs.
+- `hvg` writes two-sided Mann–Whitney U statistics, unadjusted P values and group counts to `hvg_statistics.csv`.
+- `strata` writes finite gene counts and means for all nine strata, including empty groups, to `strata_statistics.csv`.
+- `gene-effects` writes standardized high-minus-low contrasts to `gene_property_effects.csv`. Each marginal mean omits missing strata separately. Missing contrasts remain missing.
 
 `gene_characterization.py` computes annotations from platform inputs when the Scanpy/Squidpy environment is available. `gene_groups.classify_genes` applies the registered independent strata. The published workbook route preserves the existing labels instead of recomputing them.
 
@@ -64,9 +64,9 @@ python -m pipeline.analysis.cli fov --config configs/fov.example.json --output-d
 python -m pipeline.analysis.cli adjacent --input-dir DATA/adjacent --methods iSTAR scstGCN --output-dir RESULTS/adjacent
 ```
 
-FOV ranking has two different scopes, retained from the supplied study code: location maps rank pooled gene–FOV observations **within each FOV size**; the size-comparison box plot uses `PARnorm_all_fov`, ranked **across sizes**. The derived CSV is written to the output directory, not back into source inputs. Whole-FOV failures retain their rows, but their final PAR/PARnorm fields are blank and they do not contribute to plots or summaries. The existing ranking operations are retained before applying this status mask, preserving evaluable scores. An undefined individual metric is distinguished from a whole-FOV failure.
+`fov_gene_metrics.csv` contains `PARnorm` within each FOV size and `PARnorm_all_fov` across sizes. The analysis masks whole-FOV failures after ranking and leaves the corresponding composite fields blank. An individual undefined metric does not by itself indicate a failed FOV.
 
-Adjacent inputs are `<method>/within_slice.csv` and `<method>/cross_slice.csv`. Genes are matched by identifier, never by row order. Outputs include a paired comparison PDF and `adjacent_statistics.csv` containing n, W and two-sided Wilcoxon signed-rank P values. Both test workflows use SciPy's automatic method selection. These P values are unadjusted. Gene counts do not represent independent tissue replicates.
+Adjacent inputs are `<method>/within_slice.csv` and `<method>/cross_slice.csv`. Genes are matched by identifier, never by row order. The command writes `adjacent_statistics.csv` containing n, W and two-sided Wilcoxon signed-rank P values. Both test workflows use SciPy's automatic method selection. These P values are unadjusted. Gene counts do not represent independent tissue replicates.
 
 ## 4. Initial resolution
 
@@ -76,7 +76,7 @@ python -m pipeline.analysis.cli resolution --input-dir DATA/resolution/iSTAR/Xe_
 
 Input layout is `rep1|rep2|rep3/<scheme>/spotSize_<value>.csv` or `.../fixed_spotSize/spotDistance_<value>.csv`. Each table includes `gene`, `gt_counts` and the six raw metrics. Supply all four evaluated schemes for non-TESLA outputs; TESLA uses only `fixed_spotSize`.
 
-Outputs are `res_all.csv`, `res_mean.csv`, `res_rank.csv` and mean-only curves. The analysis accepts numeric run directories such as `rep1` and `extra01`. Supply only the selected independent runs, one measurement per gene, configuration and run. The per-gene mean of each metric uses its available measurements. The `_n` columns give the corresponding counts. Ranks use average ties within each scheme and place undefined values last. Each point averages the defined gene-level values with equal weight per gene. The curves do **not** estimate or draw error bars or CIs.
+Outputs are `res_all.csv`, `res_mean.csv`, `res_rank.csv`. The analysis accepts numeric run directories such as `rep1` and `extra01`. Supply only the selected independent runs, one measurement per gene, configuration and run. The per-gene mean of each metric uses its available measurements. The `_n` columns give the corresponding counts. Ranks use average ties within each scheme and place undefined values last.
 
 ## 5. Gene selection and Supplementary Tables 3–5
 
@@ -109,19 +109,17 @@ The builder reads the original source-workbook tables directly. It retains zero 
 ```bash
 python -m pipeline.analysis.posthoc.build_dropout_replicate_means --input-root DATA/metric_csv --output RESULTS/dropout/dropout_replicate_means_all_Xenium.csv
 python -m pipeline.analysis.posthoc.build_dropout_paired_statistics --input RESULTS/dropout/dropout_replicate_means_all_Xenium.csv --output-dir RESULTS/dropout
-python -m pipeline.analysis.posthoc.build_dropout_supplement_a4 --input-dir RESULTS/dropout --output-dir RESULTS/dropout_figures --mode raw
 ```
 
-Metric inputs use `<method>/<dataset>/drop_out/drop_out_0.1/rep1.csv`, ratios 0.1–0.5, and repeats 1–3 corresponding to seeds 123–125. Means use finite genes within each run. The 15 scstGCN/Dataset 5 attempts were non-evaluable and are reported as such; they are not imputed. Paired changes use the same seed's 10% reference, 95% Student t intervals and two-sided paired 10%/50% endpoint tests. Holm adjustment is within each dataset–metric family across available methods. Intermediate ratios are descriptive. The raw-metric figures show means and sample SD with shared per-metric axes across methods within a dataset.
+Metric inputs use `<method>/<dataset>/drop_out/drop_out_0.1/rep1.csv`, ratios 0.1–0.5, and repeats 1–3 corresponding to seeds 123–125. Means use finite genes within each run. The 15 scstGCN/Dataset 5 attempts were non-evaluable and are reported as such; they are not imputed. Paired changes use the same seed's 10% reference, 95% Student t intervals and two-sided paired 10%/50% endpoint tests. Holm adjustment is within each dataset–metric family across available methods. Intermediate ratios are descriptive.
 
-## 8. Usability and optional plotting interfaces
+## 8. Usability
 
 ```bash
 python -m pipeline.analysis.cli usability --input DATA/usability_observations.csv --output-dir RESULTS/usability
-python -m pipeline.analysis.run_analysis --job configs/analysis_job.example.json
 ```
 
-The usability input is a raw observation table with method names in its first column. It is not a table of already normalized scores. The JSON interface supports library functions for spatial expression examples and additional plotting. Mark path arguments with `{"__path__": "relative/path"}`, dataframe arguments with `{"__csv__": "relative.csv"}`, and images with `__image__`. Marked paths resolve relative to the job file. No private machine paths are needed.
+Provide a table of raw observations with method names in the first column. The command writes `normalized_usability.csv`.
 
 ## Metric file layout
 

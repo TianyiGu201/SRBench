@@ -3,19 +3,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase, mock
+import json
+import os
+import shutil
+import subprocess
 import sys
 
 import h5py
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from PIL import Image
 
 from methods import TESLA_run as tesla
-from pipeline.analysis import cli, fig2_insample as ranking, fig2_spatial, fig3_hvg
-from pipeline.analysis import fig3_summary, fig4_adjacent
+from pipeline.analysis import cli, insample as ranking, gene_effects, hvg
 from pipeline.metrics import Xenium_eval, VisiumHD_eval, spatial_eval_common as metrics
 from pipeline.preprocessing.prepare_inputs import prepare
 
@@ -24,7 +24,6 @@ class WorkflowTests(TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.addCleanup(plt.close, 'all')
         self.root = Path(temp.name)
         self.image = self.root / 'image.tiff'
         Image.new('RGB', (12, 9)).save(self.image)
@@ -66,11 +65,26 @@ class WorkflowTests(TestCase):
             tesla.h5ad2pkl(ad, self.root, 5, ['Gene', 'GENE'], n_jobs=1)
 
     def test_reference_grid(self):
-        for grid in (metrics.build_gt_hist, fig2_spatial.build_gt_hist_by_he_grid,
-                     fig4_adjacent.build_gt_hist_by_he_grid):
-            np.testing.assert_array_equal(grid([[0,0],[8.9,11.9]],2,2,9,12), np.eye(2))
-            with self.assertRaisesRegex(ValueError, '2 of 3'):
-                grid([[-1,0],[0,12],[8,11]],2,2,9,12)
+        grid = metrics.build_gt_hist
+        np.testing.assert_array_equal(grid([[0,0],[8.9,11.9]],2,2,9,12), np.eye(2))
+        with self.assertRaisesRegex(ValueError, '2 of 3'):
+            grid([[-1,0],[0,12],[8,11]],2,2,9,12)
+
+    def test_tesla_rectangular_export(self):
+        # TESLA emits x along height and y along width, beginning at one patch.
+        pred = SimpleNamespace(obs=pd.DataFrame(dict(x=[5, 10, 5], y=[15, 5, 10])),
+                               var_names=['A', 'B'], X=np.array([[1, 4], [2, 5], [3, 6]]))
+        tesla.h5ad2pkl(pred, self.root, 5, ['b', 'a'], n_jobs=1)
+        output = self.root/'tesla_enhanced'
+        np.testing.assert_array_equal(tesla.load_genes_by_name(output, 'a'), [[0,3,1],[2,0,0]])
+        np.testing.assert_array_equal(tesla.load_genes_by_name(output, 'b'), [[0,6,4],[5,0,0]])
+
+    def test_tesla_checks_image_axes(self):
+        table = tesla.read_positions(self.package()/'spatial/tissue_positions_list_with_header.csv')
+        ad = SimpleNamespace(obs_names=table.index, obs=pd.DataFrame(index=table.index))
+        for column, invalid in [('pxl_row_in_fullres', 9), ('pxl_col_in_fullres', 12)]:
+            with self.assertRaisesRegex(ValueError, column):
+                tesla.assign_spatial_coordinates(ad, table.assign(**{column: invalid}), (9, 12, 3))
 
     def test_metric_outputs(self):
         sample = self.root/'rep1'
@@ -103,7 +117,7 @@ class WorkflowTests(TestCase):
         for m, f in data.groupby('method'):
             f.to_csv(self.root/f'sample_{m}.csv', index=False)
         for order in [cli.METHODS, cli.METHODS[::-1]]:
-            frame = ranking.build_df_for_plot(str(self.root),'sample',methods=order).set_index('method')
+            frame = ranking.build_rank_table(str(self.root),'sample',methods=order).set_index('method')
             self.assertEqual(frame.loc['TESLA','SArank'],3)
             self.assertEqual(frame.loc['XFuse','SArank'],4)
             self.assertTrue(frame.loc['XFuse','SA_tied'])
@@ -122,24 +136,73 @@ class WorkflowTests(TestCase):
         data = pd.DataFrame(dict(gene=['A','B'], hvg_status='HVG',
                                  **{key: [1.,2.] for key in cli.METRICS}))
         data.to_csv(self.root/'demo_iSTAR_classified.csv', index=False)
-        labels = []
-        def capture(*args, **kwargs):
-            labels.extend(t.get_text() for ax in plt.gcf().axes for t in ax.texts)
-        with mock.patch.object(plt, 'savefig', capture):
-            cli.main(['hvg','--input-dir',str(self.root),'--dataset','demo',
-                      '--methods','iSTAR','--output-dir',str(self.root)])
-        self.assertEqual(labels, ['NA']*6)
+        cli.main(['hvg','--input-dir',str(self.root),'--dataset','demo',
+                  '--methods','iSTAR','--output-dir',str(self.root)])
         self.assertTrue(pd.read_csv(self.root/'hvg_statistics.csv').P_value.isna().all())
         data.loc[1,'hvg_status'] = 'non-HVG'
-        self.assertTrue(np.isfinite(fig3_hvg.compare_groups(data, 'PCC')[3]))
+        self.assertTrue(np.isfinite(hvg.compare_groups(data, 'PCC')[3]))
 
-    def test_threshold_and_quartiles(self):
-        _, ax, _ = fig2_spatial.plt_qq(np.arange(6),np.arange(6),'demo',inner=.3)
-        self.assertEqual(sum('30%' in t.get_text() for t in ax.get_legend().texts), 3)
-        x = [1,1,1,1,1,4]
-        frame = pd.DataFrame(dict(method='iSTAR', Delta_gene_expression_level=x,
-                                  Delta_spatial_variability=x))
-        _, ax = plt.subplots()
-        fig3_summary.scatter_with_method_mean_and_iqr(ax,frame,['iSTAR'])
-        self.assertEqual(ax.lines[0].get_xdata()[0],1.5)
-        self.assertTrue(np.isnan(fig3_summary.zscore(pd.Series([np.nan, np.nan]))).all())
+    def test_numeric_outputs(self):
+        source = self.root/'inputs'
+        source.mkdir()
+        frame = pd.DataFrame(dict(dataset='demo', method='iSTAR', gene=['a', 'b'],
+                                  Spatial_Variability_Level=['Low', 'High'],
+                                  Gene_Expression_Level=['Low', 'High'], gt_counts=[3, 5],
+                                  **{key: [1., 2.] for key in cli.METRICS}))
+        def run(task, *args):
+            cli.main([task, *map(str, args), '--output-dir', str(self.root)])
+        def result(name):
+            return pd.read_csv(self.root/(name+'.csv'))
+        frame.to_csv(source/'demo_iSTAR_classified.csv', index=False)
+        run('strata','--input-dir',source,'--dataset','demo','--methods','iSTAR')
+        self.assertEqual(result('strata_statistics').n_genes.sum(), 12)
+        run('gene-effects','--input-dir',source)
+        self.assertEqual(set(result('gene_property_effects').task), {'Prediction','Structure'})
+        self.assertTrue(np.isnan(gene_effects.zscore(pd.Series([np.nan, np.nan]))).all())
+        adj = source/'iSTAR'
+        adj.mkdir()
+        frame.to_csv(adj/'within_slice.csv', index=False)
+        frame.iloc[::-1].assign(**{k: [3., 2.] for k in cli.METRICS}).to_csv(adj/'cross_slice.csv', index=False)
+        run('adjacent','--input-dir',source,'--methods','iSTAR')
+        self.assertTrue((result('adjacent_statistics').n_pairs == 2).all())
+        scheme = source/'rep1/fixed_spotSize'
+        scheme.mkdir(parents=True)
+        frame.to_csv(scheme/'spotDistance_100.csv', index=False)
+        run('resolution','--input-dir',source,'--dataset','demo','--method','TESLA')
+        self.assertEqual(len(result('res_rank')), 2)
+        config = self.root/'fov.json'
+        config.write_text(json.dumps({'fov_dirs': {'500': 'regions'}}))
+        regions = self.root/'regions'
+        regions.mkdir()
+        frame.to_csv(regions/'minx0_maxx500_miny0_maxy500.csv', index=False)
+        run('fov','--config',config)
+        self.assertIn('PARnorm_all_fov',result('fov_gene_metrics').columns)
+        raw = self.root/'usability.csv'
+        raw.write_text('method,Input,Scale,Analysis\niSTAR,1,0,0.5\n')
+        run('usability','--input',raw)
+        self.assertEqual(result('normalized_usability').Analysis.iat[0], 0.5)
+        self.assertEqual(list(self.root.rglob('*.pdf')), [])
+
+    def test_istar_pixel_size(self):
+        # Stop at the first rescale call, before feature extraction or training.
+        methods = Path(__file__).resolve().parents[1]/'methods'
+        shutil.copyfile(methods/'patches/iSTAR/impute.py', self.root/'impute.py')
+        (self.root/'rescale.py').write_text('raise SystemExit(42)\n')
+        for value in [None, '0.75', '0', '-1', 'NaN', 'inf', 'invalid']:
+            with self.subTest(value=value):
+                work = self.root/str(value)
+                work.mkdir()
+                env = dict(os.environ, SRBENCH_PYTHON=sys.executable)
+                env.pop('ISTAR_PIXEL_SIZE', None)
+                env.pop('PID_FILE', None)
+                if value is not None:
+                    env['ISTAR_PIXEL_SIZE'] = value
+                run = subprocess.run(['bash', methods/'iSTAR_run.sh', work],
+                                     cwd=self.root, env=env, capture_output=True, text=True)
+                target = work/'pixel-size.txt'
+                if value in [None, '0.75']:
+                    self.assertEqual(run.returncode, 42, run.stderr)
+                    self.assertEqual(target.read_text().strip(), value or '0.5')
+                else:
+                    self.assertIn('ISTAR_PIXEL_SIZE', run.stderr)
+                    self.assertFalse(target.exists())

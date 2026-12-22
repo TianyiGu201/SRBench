@@ -18,7 +18,12 @@ bash SRBENCH/methods/iSTAR_run.sh INPUT/iSTAR/rep1
 Inputs are `he-raw.tiff`, `cnts.tsv`, `locs-raw.tsv`, `radius-raw.txt`,
 `pixel-size-raw.txt` and the actual `gene-names.txt`. Predictions are written
 under `INPUT/iSTAR/rep1/cnts-super/`. The script retains 400 training epochs
-and a target image pixel size of 0.5 micrometres. Set `SRBENCH_PYTHON` if the
+and defaults to an image pixel size of 0.5 micrometres. Set `ISTAR_PIXEL_SIZE`
+for a different target. For example, from the upstream checkout, run
+`ISTAR_PIXEL_SIZE=0.75 bash SRBENCH/methods/iSTAR_run.sh INPUT/iSTAR/size075`.
+This example illustrates the interface. Use a separate prepared directory per
+setting and keep the source pixel size in `pixel-size-raw.txt` unchanged.
+Check the shape and physical extent of each prediction grid before evaluation. Set `SRBENCH_PYTHON` if the
 environment's interpreter has a different executable name. Optional `PID_FILE`
 records process IDs for an external resource monitor.
 
@@ -43,6 +48,14 @@ actual patch size and gene list. The benchmark patch sizes are 5 for Xenium,
 29 for Visium HD and 32 for CosMx. TESLA indexes the image as `img[x, y]`.
 Supply standard Visium coordinates. The launcher aligns barcodes and uses
 `pxl_row_in_fullres` for `pixel_x` and `pxl_col_in_fullres` for `pixel_y`.
+
+For example, a spot at horizontal coordinate 30 and vertical coordinate 8
+has column 30 and row 8. Supply the point as `x=30, y=8` in `locs-raw.tsv`.
+The launcher assigns `pixel_x=8, pixel_y=30` so TESLA samples `img[8, 30]`.
+The upstream [prediction grid](https://github.com/jianhuupenn/TESLA/blob/8c4dcf896497dd4a34a6e720f03ec68c1502d571/TESLA_package/TESLA/imputation.py#L16-L32)
+and [color extraction](https://github.com/jianhuupenn/TESLA/blob/8c4dcf896497dd4a34a6e720f03ec68c1502d571/TESLA_package/TESLA/calculate_dis.py#L83-L89)
+both use this axis convention. Keep the original image orientation.
+
 Use the same prepared directory as the working
 directory to retain the evaluation layout. Predictions are exported under
 `tesla_enhanced/`. Install the upstream TESLA package in this environment.

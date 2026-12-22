@@ -3,7 +3,7 @@
 set -e
 # Adapted from iSTAR run.sh; GPL-3.0. See THIRD_PARTY_NOTICES.md.
 if [ "${1:-}" = "--help" ]; then
-    printf '%s\n' 'Usage: bash iSTAR_run.sh WORK_DIR (run from the upstream iSTAR repository)'
+    printf '%s\n' 'Usage: ISTAR_PIXEL_SIZE=0.5 bash iSTAR_run.sh WORK_DIR (run from the upstream iSTAR repository)'
     exit 0
 fi
 SRBENCH_PYTHON="${SRBENCH_PYTHON:-python}"
@@ -21,7 +21,17 @@ record_pid() {
 }
 
 device="cuda"  # "cuda" or "cpu"
-pixel_size=0.5  # desired pixel size for the whole analysis
+pixel_size="${ISTAR_PIXEL_SIZE-0.5}"  # target image pixel size in micrometres
+"$SRBENCH_PYTHON" - "$pixel_size" <<'PYTHON'
+import math
+import sys
+try:
+    size = float(sys.argv[1])
+except ValueError:
+    size = float("nan")
+if not math.isfinite(size) or size <= 0:
+    sys.exit("ISTAR_PIXEL_SIZE must be a positive finite number")
+PYTHON
 n_genes=1000  # number of most variable genes to impute
 
 
@@ -63,5 +73,3 @@ wait "$!"
 "$SRBENCH_PYTHON" impute.py "${prefix}" --epochs=400 --device=${device} &
 record_pid "$!"  # train model from scratch
 wait "$!"
-
-# visualize imputed gene expression
