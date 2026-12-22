@@ -1,4 +1,9 @@
-"""Offline regression tests using small synthetic inputs."""
+"""Offline regression tests for input preparation, prediction maps and scoring.
+
+Run `python -m unittest discover -s tests -v` from the repository root.
+The fixtures check example configurations, identifier alignment, image axes,
+metric outputs and ranking rules without study data or model training.
+"""
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -37,6 +42,23 @@ class WorkflowTests(TestCase):
         output = self.root/'prepared'
         prepare(counts, locations, self.image, output, 1, 4, 'demo', features_path=meta)
         return output
+
+    def test_example_configurations(self):
+        root = Path(__file__).resolve().parents[1]
+        configs = root / 'configs'
+        for path in configs.glob('*.example.json'):
+            with self.subTest(config=path.name):
+                self.assertIsInstance(json.loads(path.read_text(encoding='utf-8')), dict)
+
+        # Exercise the documented batch entry point without external inputs.
+        example = configs / 'method_runs.example.json'
+        result = subprocess.run(
+            [sys.executable, 'run_methods.py', '--config', str(example), '--dry-run'],
+            cwd=root, capture_output=True, text=True, check=True,
+        )
+        jobs = json.loads(result.stdout)
+        expected = json.loads(example.read_text(encoding='utf-8'))['jobs']
+        self.assertEqual([job['id'] for job in jobs], [job['id'] for job in expected])
 
     def test_label_and_barcode_round_trip(self):
         output = self.package()

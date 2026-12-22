@@ -1,4 +1,10 @@
-"""Aggregate resolution experiments."""
+"""Aggregate gene metrics by sampling scheme and parameter value.
+
+The proportional, dense and fixed_spotDistance schemes use spotSize files.
+The fixed_spotSize scheme uses spotDistance files. The TESLA analysis expects
+only fixed_spotSize. These labels come from the input paths, so verify the
+actual sampling geometry separately before interpreting a trend.
+"""
 from __future__ import annotations
 from pathlib import Path
 import re
@@ -47,6 +53,8 @@ def aggregate_resolution(res):
     res_mean = groups[metric_cols].mean()
     res_mean['repeat'] = groups['repeat'].agg(lambda x: ','.join(sorted(map(str, x))))
     res_mean['gt_counts'] = groups['gt_counts'].first()
+    # Missing scores can differ by metric. Each _n column records the
+    # non-missing run count for that metric, gene and sampling condition.
     res_mean = res_mean.join(groups[metric_cols].count().add_suffix('_n')).reset_index()
     if method == 'TESLA':
         simulations = ['fixed_spotSize']

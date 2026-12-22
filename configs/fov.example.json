@@ -1,4 +1,3 @@
-""" replace with your own path """
 {
   "fov_dirs": {
     "500": "../DATA/fov/iSTAR/FOV500",

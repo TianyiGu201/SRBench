@@ -42,6 +42,11 @@ def _score_response_closeness(x: pd.Series, target: float=30.0) -> pd.Series:
     return s.clip(0, 1)
 
 def _minmax01(x: pd.Series) -> pd.Series:
+    """Scale a continuous metric relative to the methods in this table.
+
+    A constant column has no range to normalize and yields missing scores.
+    Adding methods can change both endpoints and the scores of other methods.
+    """
     x = pd.to_numeric(x, errors='coerce')
     if not np.isfinite(x.values).any():
         return pd.Series(np.nan, index=x.index)

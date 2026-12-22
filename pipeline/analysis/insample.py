@@ -59,6 +59,12 @@ def compute_rep_robustness_overall_sd(long_df: pd.DataFrame, metrics, pa_metrics
     return (PArobustness, SArobustness, metric_sd_over_reps)
 
 def merge_by_method_datasets_and_compute_robustness(base_dir, out_dir, method_datasets: dict, reps=('rep1', 'rep2', 'rep3'), metrics=('PCC', 'SCC', 'KLD', 'JSD', 'SSIM', 'PSNR'), pa_metrics=('PCC', 'SCC', 'KLD', 'JSD'), sa_metrics=('SSIM', 'PSNR'), save_metric_sd_over_reps=True):
+    """Write one gene-level summary table per dataset and method output.
+
+    Each requested run must have a file. Each gene can occur at most once
+    per run. Metric means use available values for that gene. Robustness is
+    calculated across runs before aggregation and repeated on every gene row.
+    """
     base_dir = Path(base_dir)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -187,6 +193,8 @@ def merge_and_rank_strict(df: pd.DataFrame, gene_col='gene', method_order=None, 
         scores['dataset'] = ds
         scores['tie_policy'] = ties if method_order is None else 'explicit'
         for metric in METRICS:
+            # Tied gene-level observations always share an average rank.
+            # The chosen tie policy acts on method ranks and composite ranks.
             pooled = sub[metric].rank(ascending=ASCENDING[metric], method='average')
             by_method = pooled.groupby(sub.method, observed=True)
             scores[f'n_{metric}'] = scores.method.map(by_method.count())

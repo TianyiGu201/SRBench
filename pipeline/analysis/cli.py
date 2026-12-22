@@ -1,7 +1,12 @@
 """Command-line entry points for SRBench analyses.
 
-Run from the repository root: python -m pipeline.analysis.cli --help
-The numerical implementations live in the companion modules.
+Run `python -m pipeline.analysis.cli TASK --help` from the repository root.
+
+Use insample to merge per-run tables or export-source to extract existing
+workbook means. Both routes provide gene-level tables for rank-insample.
+The hvg, strata and gene-effects tasks use annotated tables. The fov,
+adjacent and resolution tasks expect separate region, section or sampling
+condition inputs. See README.md for the layouts and output filenames.
 """
 from __future__ import annotations
 import argparse
@@ -145,6 +150,8 @@ def main(argv=None):
             b = pd.read_csv(args.input_dir / method / 'cross_slice.csv')
             if a.gene.isna().any() or b.gene.isna().any():
                 raise ValueError(f"Missing gene identifier for {method}")
+            # A gene must occur once on each side to form a pair. Each metric
+            # can have a different sample size after dropping missing values.
             paired = a.merge(b, on='gene', suffixes=('_within', '_cross'), validate='one_to_one')
             for metric in METRICS:
                 pair = paired[[metric + '_within', metric + '_cross']].replace([np.inf, -np.inf], np.nan).dropna()

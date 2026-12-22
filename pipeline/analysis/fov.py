@@ -98,6 +98,13 @@ def prepare_rank_par_norm_fovsize_level(fov_dirs: dict, out_csv_path: str, metri
 
 
 def preprocess_PARnorm(csv_path, write_back=False):
+    """Rank gene-region observations across all FOV sizes in one table.
+
+    PARnorm compares observations within each size. PARnorm_all_fov pools
+    sizes before ranking, so each observed row contributes to the ranking.
+    Lower composite ranks indicate better performance. A region with no
+    finite accuracy measurement for any gene receives a blank score.
+    """
     df = pd.read_csv(csv_path)
     if 'PARnorm_all_fov' in df.columns:
         return (mask_non_evaluable_fovs(df), 'PARnorm_all_fov')

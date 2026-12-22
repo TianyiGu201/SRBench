@@ -2,6 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-only
 set -e
 # Adapted from iSTAR run.sh; GPL-3.0. See THIRD_PARTY_NOTICES.md.
+#
+# Run this launcher from the patched iSTAR checkout. WORK_DIR holds the
+# registered H&E image, count and location tables, original pixel size and
+# spot radius. A supplied gene-names.txt fixes the gene panel across runs.
+#
+# ISTAR_PIXEL_SIZE sets the target image pixel size in micrometres (default
+# 0.5). Keep pixel-size-raw.txt at the original image calibration. Use a
+# separate WORK_DIR per target size. Gene maps go to WORK_DIR/cnts-super/.
 if [ "${1:-}" = "--help" ]; then
     printf '%s\n' 'Usage: ISTAR_PIXEL_SIZE=0.5 bash iSTAR_run.sh WORK_DIR (run from the upstream iSTAR repository)'
     exit 0

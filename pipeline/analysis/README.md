@@ -2,6 +2,27 @@
 
 Run commands from the repository root. Supply inputs under `DATA` and write results under `RESULTS`. The current CLI exports numerical results. The [December 20 snapshot](https://github.com/TianyiGu201/SRBench/tree/69dbdc49fc27937d8269b3a2bd90093a09c216ce/pipeline/analysis) includes the earlier plotting commands and their documentation.
 
+## Quick start
+
+Install the analysis dependencies and inspect the command for your input type.
+
+```bash
+python -m pip install -r requirements-analysis.txt
+python -m pipeline.analysis.cli --help
+python -m pipeline.analysis.cli rank-insample --help
+```
+
+| Starting material | Command or guide | First result to inspect |
+| --- | --- | --- |
+| Per-run gene metrics | `insample`, then `rank-insample` | Gene coverage and ties in `method_ranks.csv` |
+| Published gene-level workbook | `export-source` | Exported sheets and the file manifest |
+| Gene annotations and scores | `hvg`, `strata` or `gene-effects` | Group sizes and missing strata |
+| Regional or paired section measurements | `fov` or `adjacent` | Evaluable regions or matched gene counts |
+| Multiple sampling configurations | `resolution` | Per-metric repeat counts in `res_mean.csv` |
+| In-sample workbook summaries or dropout experiments | [Post hoc analyses](posthoc/README.md) | Source coverage and available repeats |
+
+Check the [configuration examples](../../configs/README.md) and [metric file layout](#metric-file-layout) before using your own data.
+
 ## 1. Choose the input route
 
 **Raw metric CSVs:** evaluate each prediction with `pipeline/metrics`, then use `insample` to average the three computational runs and calculate robustness.

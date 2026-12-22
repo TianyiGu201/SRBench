@@ -18,6 +18,8 @@ def load_all_csvs(input_dir: str) -> pd.DataFrame:
 
 def zscore(x: pd.Series) -> np.ndarray:
     x = x.astype(float)
+    # A constant metric contributes zero to the standardized score for
+    # measured genes. Missing observations stay missing.
     std = x.std(ddof=0)
     if std == 0 or np.isnan(std):
         return np.where(x.isna(), np.nan, 0.0)
@@ -63,7 +65,10 @@ def marginal_contrasts(group_means: pd.DataFrame) -> pd.DataFrame:
     """
     ΔExpression abundance = mean(score | High) - mean(score | Low), averaged across spatial variability levels
     ΔSpatial variability  = mean(score | High) - mean(score | Low), averaged across expression levels
-    Missing cells ignored.
+    Each observed stratum mean has equal weight, regardless of its gene count.
+    High and low margins each omit their own missing strata. A contrast stays
+    undefined if either margin has no observations. n_cells_available counts
+    occupied strata in the 3 by 3 table.
     """
     rows = []
     for (dataset, method), g in group_means.groupby(['dataset', 'method'], observed=True):

@@ -1,3 +1,5 @@
+# Image registration, count matrix preparation and method input packaging.
+# See docs/ENVIRONMENTS.md for platform-specific notebook dependencies.
 -r requirements-analysis.txt
 matplotlib>=3.8
 seaborn>=0.13

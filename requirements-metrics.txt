@@ -1,4 +1,6 @@
 # Dependencies for direct execution of pipeline/metrics/*_eval.py.
+# Xenium and prepared CosMx inputs use transcript coordinates.
+# Visium HD evaluation also reads an H5 matrix and Parquet positions.
 -r requirements-analysis.txt
 matplotlib>=3.8
 scanpy>=1.9
