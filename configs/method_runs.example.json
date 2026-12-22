@@ -1,3 +1,4 @@
+""" Parameters like ISTAR_PIXEL_SIZE should be changed accroding to your own condition. """
 {
   "project_root": "..",
   "log_dir": "RUN_LOGS",
