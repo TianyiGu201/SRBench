@@ -134,7 +134,7 @@ As the framework continues to evolve, benchmarking results may vary across softw
 
 We welcome contributions from method developers and users, particularly regarding new methods, alternative parameter settings, additional datasets and improvements to evaluation protocols.
 
-Please open a [GitHub issue](https://github.com/TianyiGu201/SRBench/issues) or contact tygu25@m.fudan.edu.cn.
+Please open a [GitHub issue](https://github.com/TianyiGu201/SRBench/issues).
 
 ## License
 
