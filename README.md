@@ -1,96 +1,81 @@
 # SRBench
 
-**SRBench is an actively maintained framework for benchmarking spatial transcriptomics super-resolution methods.** We update the framework as we test new method configurations, input formats and evaluation settings.
+### An actively maintained benchmarking framework for spatial transcriptomics super-resolution
 
-SRBench currently supports **XFuse, TESLA, iSTAR, scstGCN and SuperST**. You can run one method or compare several methods on the same tissue region and gene set. Each method runs in its own environment.
-
-> **Last update to configuration and input tests — December 20, 2026**
+> [!IMPORTANT]
+> **SRBench is a continuously evolving benchmarking framework.**
 >
-> We tested different ways to configure existing methods and prepare their inputs. For XFuse, we varied the image conversion scale and gene map output scale while keeping their product fixed. For iSTAR, we compared different target resolutions. We also checked how gene identifiers, spot barcodes and image coordinates are passed to each method.
+> We regularly expand method coverage, evaluate alternative parameter configurations and data preparation strategies, and explore additional benchmarking scenarios. Our findings and practical recommendations are continuously updated as new experimental results become available.
 
-## Choose a starting point
+SRBench provides a standardized and extensible workflow for evaluating spatial transcriptomics super-resolution methods across diverse datasets, tissue types and experimental conditions.
 
-| If you have | Start here |
-| --- | --- |
-| Raw Xenium, Visium HD or CosMx data | [Register images and prepare inputs](docs/PREPROCESSING.md) |
-| Aligned counts, spot coordinates and an H&E image | [Package inputs](#package-inputs) |
-| Method-specific inputs | [Run a method](docs/METHODS.md) or [configure a batch](#run-a-batch) |
-| Predictions and a matched high-resolution reference | [Calculate metrics](#calculate-metrics) |
-| Gene-level metric tables | [Summarize and rank methods](pipeline/analysis/README.md) |
+The framework currently includes **XFuse, TESLA, iSTAR, scstGCN and SuperST**. We are continuously expanding the framework to accommodate emerging methods, alternative implementations and additional evaluation scenarios.
 
-See the [environment guide](docs/ENVIRONMENTS.md) and [data requirements](docs/DATA_REQUIREMENTS.md) before you start. Supply the upstream methods, model weights and datasets separately. Run the examples from the repository root after replacing the example paths and physical dimensions.
+With prepared data, users can run individual methods or configure a sequence of benchmarking jobs across datasets and experimental settings. Each method runs in its own environment. The batch runner records commands, execution logs and elapsed times.
 
-## Package inputs
+## Latest updates
 
-Use a spot-by-gene count matrix and a location table with matching, unique spot barcodes. Keep barcodes as text. In the location table, `x` is the image column and `y` is the row. Specify pixel size in micrometres per pixel and spot diameter in micrometres.
+> [!NOTE]
+> **Last update to configuration and input experiments: December 20, 2026**
+>
+> Recent experiments focused on evaluating how method-specific configurations and data input strategies influence prediction accuracy, structural accuracy and computational efficiency.
 
-```bash
-python -m pip install -r requirements-preprocessing.txt
-python -m pipeline.preprocessing.prepare_inputs \
-  --counts DATA/cnts.tsv --locations DATA/locs-raw.tsv \
-  --image DATA/he-raw.tiff --output-dir DATA/prepared \
-  --pixel-size 1.7 --spot-diameter 55 \
-  --dataset Xe_hsa_breast_c --gene-list DATA/gene-names.txt
-```
+- **XFuse** — Evaluated different combinations of image conversion scales and gene map output scales while maintaining equivalent nominal target resolutions.
+- **TESLA** — Examined spatial coordinate conventions, image alignment, data input strategies and prediction consistency.
+- **iSTAR** — Evaluated different target resolutions and their effects on prediction accuracy and computational requirements.
+- **scstGCN** — Examined prediction performance and structural preservation across different tissue types.
+- **SuperST** — Compared alternative parameter configurations and the two prediction outputs, `SuperST_t` and `SuperST_t_g`.
 
-The packager exports matrix files and a Visium-style H5 with a position table. XFuse requires a separate H5 conversion. SuperST requires image-size preparation. See the [method guide](docs/METHODS.md) for each input layout and the [required adaptations](methods/patches/README.md).
+## Current findings and practical recommendations
 
-## Compare configurations
+The following observations summarize our benchmarking experience and additional experiments. These recommendations are subject to ongoing evaluation and will be updated as further experimental results become available.
 
-- **XFuse** — Regenerate `data.h5` for each image conversion scale. Set the gene map output scale in the [TOML template](methods/xfuse_config.example.toml). To compare runs at the same nominal resolution, keep the product of the two scales fixed and check the actual output dimensions after rounding.
-- **iSTAR** — Set `ISTAR_PIXEL_SIZE` to the target image pixel size in micrometres (default `0.5`). Use a fresh input directory per setting and check the resulting prediction grid before scoring.
-- **TESLA** — Supply standard Visium coordinates. The launcher maps the image row to `pixel_x` and the column to `pixel_y` because TESLA reads `img[x, y]`. The [earlier launcher](https://github.com/TianyiGu201/SRBench/blob/033a8df24ebcc6a8ea404a7abe11432a03434e05/methods/TESLA_run.py#L112-L113) reversed these axes. Check the revision used for existing predictions and rerun affected inputs before comparing scores.
-- **scstGCN** — Record the UNI checkpoint and use the same gene panel and image registration across runs.
-- **SuperST** — Evaluate `SuperST_t` and `SuperST_t_g` separately on the same region.
+### XFuse
 
-## Run a batch
+XFuse demonstrated competitive prediction accuracy across multiple datasets. Different combinations of image conversion and gene map output scales can substantially affect computational cost, even when the nominal target resolution remains unchanged. Higher computational expenditure does not consistently translate into improved prediction accuracy.
 
-Edit the example configuration to set method installations, environments, input paths and output directories. Use separate directories for each dataset, setting and repeat.
+We recommend exploring several scale combinations to achieve an appropriate balance between prediction quality, runtime and memory consumption.
 
-```bash
-cp configs/method_runs.example.json configs/my_runs.json
-# Edit configs/my_runs.json before continuing.
-python run_methods.py --config configs/my_runs.json --dry-run
-python run_methods.py --config configs/my_runs.json --check
-python run_methods.py --config configs/my_runs.json
-```
+### TESLA
 
-The runner records commands, elapsed times and exit codes. Use `--methods iSTAR TESLA` to select jobs. Run preprocessing and scoring separately.
+TESLA demonstrated competitive prediction accuracy across multiple datasets in our additional in-sample evaluations. Its relatively consistent performance across repeated runs with fixed inputs and GPU-independent imputation procedure make it an attractive option for applications with limited computational resources.
 
-## Calculate metrics
+We recommend carefully checking spatial coordinate conventions, image registration and the correspondence between expression measurements and spatial locations when preparing new datasets.
 
-```bash
-python -m pip install -r requirements-metrics.txt
-python pipeline/metrics/Xenium_eval.py --help
-python pipeline/metrics/VisiumHD_eval.py --help
-```
+### iSTAR
 
-Use the Xenium evaluator for registered transcript coordinates, including prepared CosMx inputs. Visium HD requires a reference H5, a position table and verified evaluation ranges. Compare the same genes and physical region across methods. Record any exclusions.
+iSTAR consistently demonstrated strong prediction accuracy across the evaluated datasets and remains our primary recommendation when prediction accuracy is the main consideration.
 
-## Analyze results
+Additional experiments indicated that moderate changes in target resolution had relatively limited effects on prediction accuracy within the tested range. Users may therefore consider selecting an appropriate target resolution based on the biological question and available computational resources.
 
-```bash
-python -m pip install -r requirements-analysis.txt
-python -m pipeline.analysis.cli --help
-```
+### scstGCN
 
-The [analysis guide](pipeline/analysis/README.md) describes CSV inputs and outputs, replicate summaries, tie handling and statistical comparisons. For separate exploratory analyses, see the [dataset similarity](tools/dataset_similarity/README.md) and [histology similarity](tools/fov_similarity/README.md) tools.
+scstGCN demonstrated particularly strong structural accuracy across the evaluated datasets. It remains a preferred option for applications in which preserving spatial expression patterns and tissue-associated structures is a primary objective.
 
-## Versioning and citation
+### SuperST
 
-SRBench was developed for [Systematic Evaluation of Super-Resolution Methods in Spatial Transcriptomics](https://doi.org/10.1038/s41592-026-03396-0). The framework continues to evolve. Record the SRBench commit, upstream versions, input transformations and evaluation settings with each run.
+SuperST exhibited dataset-dependent performance and sensitivity to parameter configurations. The relative performance of `SuperST_t` and `SuperST_t_g` varied across evaluation settings.
 
-The [December 20 snapshot](https://github.com/TianyiGu201/SRBench/tree/69dbdc49fc27937d8269b3a2bd90093a09c216ce) retains the study-specific plotting scripts. Consult the paper’s data and code availability statements for the study materials. Results from newer configurations may differ from published values.
+We recommend evaluating both outputs at the intended target resolution on representative tissue regions before selecting a configuration for large-scale analysis.
 
-## Checks and feedback
+### General recommendations
 
-With the analysis, preprocessing and metric dependencies installed, run the offline tests and verify the file manifest.
+Method performance can depend on tissue characteristics, spatial resolution, gene expression properties, preprocessing procedures and computational settings.
 
-```bash
-python -m unittest discover -s tests -v
-sha256sum -c MANIFEST.sha256
-```
+We recommend evaluating multiple methods on representative tissue regions whenever suitable reference measurements are available. Comparisons should use consistent gene sets, spatial domains and evaluation criteria.
 
-We welcome [issues](https://github.com/TianyiGu201/SRBench/issues) about new datasets, configurations and reproducibility. Include the commit, method version and a minimal example you can share. You can also contact tygu25@m.fudan.edu.cn.
+As SRBench continues to evolve, benchmarking results may vary across framework versions, method implementations and experimental configurations. Users are encouraged to record the repository revision, method versions, input preparation procedures and parameter settings to facilitate reproducibility.
 
-Original SRBench contributions use the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for upstream licenses and attribution.
+## Contributions and feedback
+
+We welcome contributions from method developers and users, particularly in the following areas:
+
+- Integration of emerging spatial transcriptomics super-resolution methods
+- Evaluation of alternative parameter configurations and data input strategies
+- Benchmarking on additional datasets, tissue types and experimental platforms
+- Development of complementary evaluation metrics and benchmarking scenarios
+- Improvements to computational efficiency, usability and reproducibility
+
+Please open a [GitHub issue](https://github.com/TianyiGu201/SRBench/issues).
+
+For questions about a specific run, please include the SRBench revision, method version, experimental platform, parameter settings and a minimal reproducible example whenever possible.
